@@ -1,5 +1,5 @@
 # Production compose for VPS deployment
-# Uses shared kanban-postgres (port 5433), no bundled DB
+# DB on OptiPlex Postgres (10.7.0.2:5432 via WireGuard), no bundled DB
 #
 # Start:  docker compose -f compose.prod.yaml up -d
 # Logs:   docker compose -f compose.prod.yaml logs -f litellm
@@ -17,7 +17,7 @@ services:
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-litellm}:${POSTGRES_PASSWORD}@host.docker.internal:5433/${POSTGRES_DB:-litellm}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-litellm}:${POSTGRES_PASSWORD}@10.7.0.2:5432/${POSTGRES_DB:-litellm}
       LITELLM_MIGRATION_DIR: /tmp/litellm-migrations
     env_file:
       - path: .env
@@ -38,5 +38,3 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
