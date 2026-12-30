@@ -34,7 +34,9 @@ steps:
     image: bash
     commands:
       - if [ -f .skip-ci ]; then echo "Skipped — passed in PR CI"; exit 0; fi
+      - cp .env.example .env
       - docker compose -f compose.prod.yaml config > /dev/null
+      - rm .env
       - echo "compose.prod.yaml valid"
 
   - name: auto-merge
