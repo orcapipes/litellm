@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${SKIP_HOOKS:-}" == "1" ]]; then
+  exit 0
+fi
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  if [[ "$_local_sha" =~ ^0+$ ]]; then
+    continue
+  fi
+  if [[ "$remote_ref" == "refs/heads/main" ]]; then
+    echo "✗ Direct push to main is not allowed. Create a PR instead:" >&2
+    echo "  git checkout -b feature/SYD-<n>-<slug>" >&2
+    echo "  git push -u origin feature/SYD-<n>-<slug>" >&2
+    echo "  gh pr create --repo orcapipes/litellm" >&2
+    exit 1
+  fi
+done
+
+exit 0

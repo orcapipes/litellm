@@ -1,0 +1,85 @@
+when:
+  - event: [push, pull_request, manual]
+
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git
+    settings:
+      lfs: false
+
+steps:
+  - name: detect-direct-push
+    image: bash
+    commands:
+      - |
+        FIRST_LINE=$(echo "$CI_COMMIT_MESSAGE" | head -1)
+        if echo "$FIRST_LINE" | grep -qE '\(#[0-9]+\)$'; then
+          touch .skip-ci
+          echo "Merged PR commit — CI steps will be skipped"
+        else
+          echo "Direct push to main — CI steps will run"
+        fi
+    when:
+      - event: push
+        branch: main
+
+  - name: preflight-common
+    image: bash
+    commands:
+      - if [ -f .skip-ci ]; then echo "Skipped — passed in PR CI"; exit 0; fi
+      - export PATH="/home/deploy/go-sdk/bin:/home/deploy/go/bin:/home/deploy/.local/share/pnpm/bin:$PATH"
+      - bash /home/deploy/lutruth/deploy/preflight-common.sh
+
+  - name: compose-validate
+    image: bash
+    commands:
+      - if [ -f .skip-ci ]; then echo "Skipped — passed in PR CI"; exit 0; fi
+      - docker compose -f compose.prod.yaml config > /dev/null
+      - echo "compose.prod.yaml: valid"
+
+  - name: auto-merge
+    image: bash
+    environment:
+      GITHUB_TOKEN:
+        from_secret: github_token
+    commands:
+      - |
+        RESPONSE=$(curl -s -w "\n%{http_code}" -X PUT \
+          -H "Authorization: token $GITHUB_TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          "https://api.github.com/repos/$CI_REPO/pulls/$CI_COMMIT_PULL_REQUEST/merge" \
+          -d '{"merge_method":"squash"}')
+        HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+        BODY=$(echo "$RESPONSE" | sed '$d')
+        if [ "$HTTP_CODE" = "200" ]; then
+          echo "PR #$CI_COMMIT_PULL_REQUEST merged successfully"
+        else
+          if [ "$HTTP_CODE" = "405" ]; then
+            MSG="Auto-merge failed: PR is not mergeable (conflict or review pending). Rebase the branch and re-push."
+          elif [ "$HTTP_CODE" = "409" ]; then
+            MSG="Auto-merge failed: PR HEAD was modified during merge. Re-push to retry."
+          else
+            MSG="Auto-merge failed: unexpected response ($HTTP_CODE)."
+          fi
+          echo "$MSG"
+          echo "Response body: $BODY"
+          curl -s -X POST \
+            -H "Authorization: token $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$CI_REPO/issues/$CI_COMMIT_PULL_REQUEST/comments" \
+            -d "{\"body\":\"$MSG\"}"
+          exit 1
+        fi
+    when:
+      - event: pull_request
+        status: success
+
+  - name: deploy
+    image: bash
+    commands:
+      - export HOME=/home/deploy
+      - git -C /home/deploy/lutruth pull
+      - bash /home/deploy/lutruth/deploy/litellm.sh "lupecker"
+    when:
+      - event: push
+        branch: main
